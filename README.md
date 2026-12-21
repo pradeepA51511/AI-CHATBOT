@@ -6,11 +6,9 @@ AskAI is a Streamlit chat app for general questions, document Q&A, and voice mes
 
 ## Screenshots
 
-These are placeholders. Replace them with screenshots of the deployed app when available.
+![AskAI general chat greeting](docs/screenshots/chat-hi.png)
 
-![AskAI chat screenshot placeholder](docs/screenshots/chat-placeholder.svg)
-
-![AskAI document answer screenshot placeholder](docs/screenshots/document-answer-placeholder.svg)
+![AskAI document upload and answer](docs/screenshots/document-upload.png)
 
 ## Features
 
