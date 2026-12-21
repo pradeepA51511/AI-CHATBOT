@@ -2,7 +2,7 @@
 
 AskAI is a Streamlit chat app for general questions, document Q&A, and voice messages.
 
-**Live demo:** [Open AskAI](https://askai-chatbot.streamlit.app/)
+**Live demo:** [askai-chatbot.streamlit.app](https://askai-chatbot.streamlit.app/)
 
 ## Screenshots
 
