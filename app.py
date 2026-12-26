@@ -22,9 +22,10 @@ from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from streamlit.errors import StreamlitSecretNotFoundError
 
+from chat_utils import earlier_chat_question, clean_document_stream, useful_answer_stream, chat_markdown
+
 load_dotenv()
 
-INDEX_DIR = Path(".faiss")
 GROQ_MODEL = os.getenv("GROQ_MODEL", "").strip() or "openai/gpt-oss-120b"
 MODEL_PREFERENCE = ("openai/gpt-oss-120b", "openai/gpt-oss-20b")
 EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
@@ -48,11 +49,8 @@ NON_CHAT_MODEL_MARKERS = (
 )
 DEFAULT_SYSTEM_PROMPT = (
     "You are AskAI, a helpful assistant. Answer clearly, accurately, and naturally. "
-    "Never reply with only “I don't know”; explain what is missing, correct false premises politely, "
-    "and suggest a useful next question. India has a Prime Minister at the national level; Chief Ministers "
-    "lead individual states. If asked who the Chief Minister of India is, explain that there is no national "
-    "Chief Minister and identify Narendra Modi as Prime Minister (as of December 2026). If asked for a "
-    "state's current Chief Minister, name the officeholder only when you can do so reliably."
+    "Explain uncertainty and correct false premises politely. Suggest a useful next question when "
+    "information is missing. You do not have live browsing; do not present changing facts as verified current information."
 )
 DOCUMENT_RULES = (
     "Use only the supplied document context to answer document questions. If the context supports the answer, "
@@ -64,7 +62,7 @@ DOCUMENT_RULES = (
 EXAMPLE_PROMPTS = (
     "Explain how rainbows form in simple terms.",
     "Help me plan a relaxing weekend.",
-    "Who is the chief minister of India?",
+    "Help me break a large task into practical steps.",
     "What are three ways to save energy at home?",
 )
 DOC_INTENT_TERMS = (
@@ -272,7 +270,6 @@ def add_documents(files):
             current_store = FAISS.from_documents(chunks, embeddings, ids=ids)
         else:
             current_store.add_documents(chunks, ids=ids)
-        current_store.save_local(str(INDEX_DIR))
     except Exception:
         st.error("Could not index the attached files. Please try again.")
         return False
@@ -289,9 +286,7 @@ def remove_document(file_hash):
     try:
         if st.session_state.vector_store is not None and chunk_ids:
             st.session_state.vector_store.delete(ids=chunk_ids)
-            if st.session_state.vector_store.index.ntotal:
-                st.session_state.vector_store.save_local(str(INDEX_DIR))
-            else:
+            if not st.session_state.vector_store.index.ntotal:
                 st.session_state.vector_store = None
     except Exception:
         st.error("Could not remove this document from the chat. Please try again.")
@@ -312,8 +307,7 @@ def retrieve_documents(vector_store, question):
     normalized = question.casefold()
     explicit_intent = any(term in normalized for term in DOC_INTENT_TERMS)
     if not explicit_intent and (
-        ("chief minister" in normalized and "india" in normalized)
-        or earlier_chat_question(question)
+        earlier_chat_question(question)
     ):
         return "general", []
     if explicit_intent:
@@ -323,28 +317,6 @@ def retrieve_documents(vector_store, question):
     return "general", []
 
 
-def earlier_chat_question(question):
-    normalized = question.casefold()
-    phrases = (
-        "earlier messages",
-        "previous messages",
-        "earlier conversation",
-        "previous conversation",
-        "our last chat",
-        "our previous chat",
-        "previous chat",
-        "earlier chat",
-        "last time we talked",
-        "what did we talk about",
-        "what did we discuss",
-        "what did i ask",
-        "what did i tell you",
-        "what did i mention",
-        "what were we talking about",
-        "what were we discussing earlier",
-        "before this chat",
-    )
-    return any(phrase in normalized for phrase in phrases)
 
 
 def missing_document_reply(context):
@@ -415,54 +387,8 @@ def stream_with_fallback(prompt, api_key, model_name, temperature, used_model):
         yield from model_stream(prompt, api_key, fallback, temperature)
 
 
-def clean_document_stream(stream, document_used):
-    markers = (("[[FROM_DOCUMENT]]", True), ("[[NOT_FOUND]]", False))
-    buffered = ""
-    classified = False
-    for token in stream:
-        if classified:
-            yield token
-            continue
-        buffered += token
-        candidate = buffered.lstrip()
-        matched = next(
-            ((marker, used) for marker, used in markers if candidate.startswith(marker)),
-            None,
-        )
-        if matched:
-            marker, document_used[0] = matched
-            classified = True
-            answer_part = candidate[len(marker):]
-            if answer_part:
-                yield answer_part
-            continue
-        if any(marker.startswith(candidate) for marker, _ in markers):
-            continue
-        document_used[0] = True
-        classified = True
-        yield buffered
-        buffered = ""
-    if not classified and buffered:
-        yield buffered
 
 
-def useful_answer_stream(stream):
-    buffered = ""
-    canonical = "i don't know"
-    for token in stream:
-        buffered += token
-        normalized = buffered.strip().strip(" .!?").casefold()
-        if not normalized or canonical.startswith(normalized):
-            continue
-        yield buffered
-        yield from stream
-        return
-    if buffered:
-        normalized = buffered.strip().strip(" .!?").casefold()
-        if normalized == canonical:
-            yield "I can't verify that from what you've shared. Add a little more context, and I'll help you work it out."
-        else:
-            yield buffered
 
 
 def render_sources(sources):
@@ -525,26 +451,6 @@ def render_message(message, show_actions=False):
                         st.rerun()
 
 
-def chat_markdown(messages):
-    lines = ["# AskAI chat", ""]
-    for message in messages:
-        speaker = "You" if message["role"] == "user" else "AskAI"
-        lines.extend((f"## {speaker}", ""))
-        if message.get("files"):
-            lines.extend((f"Attachments: {', '.join(message['files'])}", ""))
-        lines.extend((message["content"], ""))
-        if message["role"] == "assistant" and message.get("model"):
-            lines.extend(
-                (
-                    f"*Model: {message['model']} · Response time: {message.get('duration', 0):.2f} s*",
-                    "",
-                )
-            )
-            for source in message.get("sources", []):
-                page = source.metadata.get("page")
-                page_name = f"page {page + 1}" if isinstance(page, int) else "page n/a"
-                lines.extend((f"*Source: {source.metadata.get('source', 'Unknown file')}, {page_name}*", ""))
-    return "\n".join(lines)
 
 
 def reset_chat():
@@ -824,3 +730,4 @@ elif question or attached_files or audio_recording is not None:
                                 st.rerun()
             except Exception as error:
                 st.error(groq_error_message(error))
+

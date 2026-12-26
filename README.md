@@ -50,24 +50,13 @@ flowchart TD
 
 ## Project structure
 
-```text
-.
-├── app.py
-├── requirements.txt
-├── .env.example
-├── .gitignore
-├── .gitattributes
-├── LICENSE
-├── .streamlit/
-│   └── config.toml
-├── docs/
-│   ├── DEPLOY.md
-│   └── screenshots/
-├── sample.docx
-└── sample.pdf
-```
-
-The PDF and DOCX files are generic upload examples. Local `.env` files and FAISS data are not part of the repository.
+| Path | Purpose |
+| --- | --- |
+| `app.py` | Streamlit interface, retrieval, file parsing and Groq integration |
+| `chat_utils.py` | Stream marker handling, history detection and Markdown export |
+| `tests/` | Offline regression tests for chat helpers |
+| `docs/DEPLOY.md` | Deployment instructions |
+| `docs/screenshots/` | Screenshots of the existing interface |
 
 ## Local setup
 
@@ -105,7 +94,7 @@ For local use, set these in `.env`. On Streamlit Community Cloud, add them in th
 
 ## Streamlit Community Cloud
 
-Follow [docs/DEPLOY.md](docs/DEPLOY.md) for the deployment steps and Secrets configuration. The app writes a local FAISS index while running, but does not restore it after a process restart; Cloud storage is ephemeral.
+Follow [docs/DEPLOY.md](docs/DEPLOY.md) for the deployment steps and Secrets configuration. Document indexes stay in the current Streamlit session; the app does not write a shared FAISS index to disk. A process restart clears session data.
 
 ## Limitations
 
@@ -114,7 +103,9 @@ Follow [docs/DEPLOY.md](docs/DEPLOY.md) for the deployment steps and Secrets con
 - Uploaded documents are not stored in a durable cloud database.
 - Voice input requires browser microphone permission and Groq transcription access.
 - Retrieval quality depends on the text extracted from each file and the question asked.
-- The app does not provide user accounts or per-user data isolation.
+- The app has no authenticated accounts, rate limiting or durable per-user storage. Session state is not a substitute for an authenticated multi-tenant system.
+- Extracted document passages and chat messages are sent to Groq for answers; audio recordings are sent for transcription. Use non-sensitive sample files for the public demo.
+- Document grounding uses retrieval and model-generated markers; it is not an independently validated factuality check.
 
 ## Future improvements
 
@@ -122,3 +113,16 @@ Follow [docs/DEPLOY.md](docs/DEPLOY.md) for the deployment steps and Secrets con
 - Add retrieval evaluation and controls for inspecting or tuning relevance.
 - Add support for more document formats and larger collections.
 - Add automated integration tests for deployment and live model responses.
+
+
+## Tests
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+These offline tests cover split streaming markers, missing-document responses, history detection and chat export. They do not call a model, download embeddings, evaluate retrieval accuracy or certify the deployed app.
+
+## Engineering follow-up
+
+Before broader public use, add upload limits, request quotas, authenticated document ownership and a fixed evaluation set covering answerable and unanswerable questions. Keep those improvements measurable with recorded expected sources and failure cases.

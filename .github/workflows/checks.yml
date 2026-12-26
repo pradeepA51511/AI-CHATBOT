@@ -1,0 +1,18 @@
+name: Offline checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Check Python syntax
+        run: python -m py_compile app.py chat_utils.py
+      - name: Test chat helpers without API credentials
+        run: python -m unittest discover -s tests -v
